@@ -335,7 +335,7 @@ ubifs_link -> ubifs_delete_orphan将orphan node的del位置1，将orphan node加
 ### 3. 如果ubifs_link发生在do_commit -> ubifs_orphan_end_commit -> commit_orphans中对orpan node清位cmt之后（完成orphan node提交操作）：
 ubifs_link -> ubifs_delete_orphan直接将orpan node从各种链表和红黑树中删除，orphan node被释放，orphan node已经被写入Flash（因为write_orph_node中cmt清位的orphan node会被写入Flash）。在关闭tmpfile时，检测到tmp_inode的nlink计数大于0，不需要从TNC Tree中删除。在umount后再mount时，如果上次umount是clean，直接将Flash中orphan node记录擦除，正常结束；如果上次umount是unclean，do_kill_orphans根据Flash中记录的orphan node（inum）会将tmp_inode从TNC Tree中删除，而这个文件其实在umount前被link过了，nlink计数为1，不应该被删除。所以在do_kill_orphans中要对每个读取的orphan node的nlink进行判断，为0则从TNC Tree上删除。
 
-### 基于tmpfile进行link操作的实例代码如下：
+### 基于tmpfile进行link操作的示例代码如下：
 ```
 #include <stdio.h>
 #include <fcntl.h>
