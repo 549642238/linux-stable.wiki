@@ -410,7 +410,7 @@ struct mnt_namespace *copy_mnt_ns(unsigned long flags, struct mnt_namespace *ns,
 		struct user_namespace *user_ns, struct fs_struct *new_fs)
 {
 	new_ns = alloc_mnt_ns(user_ns, false);                      // 申请新的mount namespace
-	new = copy_tree(old, old->mnt.mnt_root, copy_flags);        // 克隆以old mount实例（根文件系统的parent，即'/'的parent，系统start_kernel时创建）为根的文件系统树下所有mount实例
+	new = copy_tree(old, old->mnt.mnt_root, copy_flags);        // 克隆以old mount实例（根文件系统的parent，即'/'的parent，系统start_kernel时创建，它的parent是自己）为根的文件系统树下所有mount实例
 	new_ns->root = new;                                         // 新mount namespace的根文件系统对应的装载实例是拷贝过来的文件系统树根mount实例
 	list_add_tail(&new_ns->list, &new->mnt_list);               // 加入新的mount实例及其cloned child mount实例到mount namespace链表，new->mnt_list已经在copy_tree中把所有new挂载实例的所有child mount实例链接进去
 }
