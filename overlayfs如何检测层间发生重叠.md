@@ -230,6 +230,29 @@ static int ovl_lookup_single(struct dentry *base, struct ovl_lookup_data *d,
 	}
 }
 ```
+## 为什么在层重用检测只给出警告，在层重叠挂载返回错误？
+**upper层和workdir禁止被多个overlay文件系统实例同时共享，所以在mount是要对这两个目录做in-use检查并置位in-use。但是即使检查到in-use也不应该返回EBUSY致使overlay mount失败，因为docker可能会导致装载实例泄露每一层的root inode，比如**  
+```
+$ mount -t overlay none -o lowerdir=lowerdir,upperdir=upperdir,workdir=workdir merged
+$ unshare -m # 模拟创建docker，创建命名空间
+（原命名空间下执行）$ umount merged
+（原命名空间下执行）$ mount -t overlay none -o lowerdir=lowerdir,upperdir=upperdir,workdir=workdir merged
+```
+** 如果检测到层重用返回EBUSY会导致mount失败，因为在docker命名空间中upperdir对应的inode还处于in-use状态（umount释放的是装载实例，超级块还在，而且docker中还在引用，ofs->workbasedir和ofs->upper_mnt->mnt_root仍处于in-use状态），所以应该给出警告。层重用返回错误仅针对index=on的情况，如果两个overlay的index dir互为祖先关系或相同或者一个index dir是另一个的upper dir则无法检测**  
+```
+static int ovl_report_in_use(struct ovl_fs *ofs, const char *name)
+{
+	if (ofs->config.index) {                                      // 配置index=on
+		pr_err("overlayfs: %s is in-use as upperdir/workdir of another mount, mount with '-o index=off' to override exclusive upperdir protection.\n",
+		       name);
+		return -EBUSY;                                        // 返回错误
+	} else {                                                      // 配置index=off
+		pr_warn("overlayfs: %s is in-use as upperdir/workdir of another mount, accessing files from both mounts will result in undefined behavior.\n",
+			name);
+		return 0;
+	}
+}
+```
 ## 测试：加上overlay重叠层检测后执行层间重叠操作会返回失败或警告
 ```
 $ mkdir -p lowerdir/upper  merged  merge  upper  upperdir  work  workdir  test  upperdir/new
