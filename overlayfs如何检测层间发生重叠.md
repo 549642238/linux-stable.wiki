@@ -238,7 +238,7 @@ $ unshare -m # 模拟创建docker，创建命名空间
 （原命名空间下执行）$ umount merged
 （原命名空间下执行）$ mount -t overlay none -o lowerdir=lowerdir,upperdir=upperdir,workdir=workdir merged
 ```
-**如果检测到层重用返回EBUSY会导致mount失败，因为在docker命名空间中upperdir对应的inode还处于in-use状态（umount释放的是装载实例，超级块还在，而且docker中还在引用，ofs->workbasedir和ofs->upper_mnt->mnt_root仍处于in-use状态），所以应该给出警告。层重用返回错误仅针对index=on的情况，如果两个overlay的index dir互为祖先关系或相同或者一个index dir是另一个的upper dir则无法检测**  
+**如果检测到层重用返回EBUSY会导致mount失败，因为在docker命名空间中upperdir对应的inode还处于in-use状态（umount释放的是装载实例，超级块还在，而且docker中还在引用，ofs->workbasedir和ofs->upper_mnt->mnt_root仍处于in-use状态），所以应该给出警告。层重用返回错误仅针对index=on的情况，如果两个overlay的index dir互为祖先关系或相同或者一个index dir是另一个的upper dir则会触发警告并返回EBUSY**  
 ```
 static int ovl_report_in_use(struct ovl_fs *ofs, const char *name)
 {
