@@ -593,8 +593,8 @@ int propagate_mnt(struct mount *dest_mnt, struct mountpoint *dest_mp,
 }
 static int propagate_one(struct mount *m)
 {
-	child = copy_tree(last_source, last_source->mnt.mnt_root, type); // 因为传播需要克隆装载实例
-	mnt_set_mountpoint(m, mp, child);                                // 克隆的装载实例对应的挂载点节点和
+	child = copy_tree(last_source, last_source->mnt.mnt_root, type); // 因为传播需要克隆装载实例，得到mnt_entry_B
+	mnt_set_mountpoint(m, mp, child);                                // 设置克隆的装载实例对应的挂载点节点和parent
 	hlist_add_head(&child->mnt_hash, list);                          // 因传播而克隆的装载实例都放入链表
 }
 ```
