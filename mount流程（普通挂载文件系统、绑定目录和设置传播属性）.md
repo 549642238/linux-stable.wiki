@@ -3,7 +3,7 @@
 **2. 绑定目录或绑定挂载实例树到某个目录，让目标目录和源目录的内容一样，主要用于共享：mount --(r)bind dir_s dir_d**  
 **3. 设置传播属性，主要用于（跨命名空间）mount/umount操作传播，可以指定在其他mount实例下受到mount/umount操作影响：mount --make-(r)shared|slave|private|unbindable mount_point**  
 **4. 拷贝mount namespace，主要用于跨命名空间的文件共享（例如docker）：unshare -m bash**  
-**5. Others...**  
+**5. 不符合mount常理的例外情况**  
 ```
 SYSCALL_DEFINE5(mount, char __user *, dev_name, char __user *, dir_name,
 		char __user *, type, unsigned long, flags, void __user *, data)
@@ -208,7 +208,7 @@ $ cat /proc/self/mountinfo
 ```
 **a.** mount --make-private sde3 test1实际上被拆分成两条系统调用，mount sde3 test1和mount --make-private test1  
 
-## 3. do_loopback：绑定目录或绑定挂载实例树到某个目录<sup>[Ref](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree)</sup>
+## 3. do_loopback：绑定目录或绑定挂载实例树到某个目录，这里把要绑定的目录当成了一个设备或文件系统<sup>[Ref](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree)</sup>
 ```
 static int do_loopback(struct path *path, const char *old_name, int recurse)
 {
@@ -513,24 +513,163 @@ $ unshare (--propagation private) -m bash # 有没有--propagation private都一
 **a.** 新的命名空间和原命名空间的文件系统装载树一样，而且新命名空间所有mount实例没有任何传播标志：unshare用户态工具先调用unshare(系统调用) -> copy_mnt_ns -> copy_tree去克隆原文件系统装载树，克隆后的装载实例和old mount实例传播属性一致。然后新命名空间调用mount --make-rprivate调用change_mnt_propagation改变所有clone的装载实例传播属性，去掉shared标志、清除mnt_group_id和MNT_UNBINDABLE，所以看到新命名空间的mount实例没有显示任何传播属性  
 **b.** 在新旧命名空间装载文件系统到root/var/lib不会互相影响：新命名空间的装载实例为private，在下面mount/umount调用到attach_recursive_mnt检查其传播属性非shared，直接放弃传播；旧命名空间的传播属性为shared，但peer group下没有其他mount实例，所以在propagate_mnt中直接跳出传播循环，没有影响任何装载实例  
 
+## 5. 不合符mount常理的例外情况：一个dentry同时作为传播克隆装载实例的mount_point和手动装载生成装载实例的mount_point
+**对同一个目录mount多个文件系统会产生如下的结构：**  
+/---------------- 根文件系统  
+&emsp;|  
+&emsp;|- mnt----------- ext4文件系统（a. mount -t ext4 /dev/sda /mnt）  
+&emsp;&emsp;&emsp;|  
+&emsp;&emsp;&emsp;|- tmp------- xfs文件系统（b. mount -t xfs /dev/sdb /mnt）  
+**a.** 第一次mount装载ext4文件系统到/mnt(dentry A)下，dentry A上有一个装载实例，ext4问价系统会把/mnt(dentry A)下的内容隐藏  
+**b.** 第二次mount装载xfs文件系统到/mnt下，用户态看上去以为xfs是装载在了/mnt(dentry A)下，但实际上对应的装载点是ext4文件系统的根目录/(dentry B)，所以最终用户看到/mnt下的内容是最后一次装载实例对应文件系统xfs的内容，dentry A上只有一个装载实例  
+**那么是否存在一个dentry同时被两个不同的装载实例都作为挂载点节点呢？装载后的目录内容对用户态的顶层显示是否还是最后一次装载实例对应的文件系统？**  
+### 举例：
+#### **前置操作**  
+```
+$ mkdir bind(n)
+```
+#### **Example 1. 以slave方式共享文件系统，slave先mount到目录A，然后master再mount到目录B传播到slave**  
+```
+$ unshare -m --propagation slave
+(在新命名空间中运行)$ mount --bind bind3 bind2
+(在新命名空间中运行)$ cat /proc/self/mountinfo
+108 79 253:0 /root/bind3 /root/bind2 rw,relatime master:1 - ext4 /dev/root rw
+(在新命名空间中运行)$ touch bind2/before_propagate
+(在原命名空间中运行)$ mount --bind bind1 bind2
+(在新命名空间中运行)$ cat /proc/self/mountinfo
+108 110 253:0 /root/bind3 /root/bind2 rw,relatime master:1 - ext4 /dev/root rw
+110 79 253:0 /root/bind1 /root/bind2 rw,relatime master:1 - ext4 /dev/root rw
+(在新命名空间中运行)$ ls bind2
+before_propagate
+(在新命名空间中运行)$ touch bind2/after_propagate
+(在原命名空间中运行)$ umount bind2
+(在新命名空间中运行)$ ls bind2
+after_propagate  before_propagate
+(在新命名空间中运行)$ umount bind2
+(在新命名空间中运行)$ ls bind3
+after_propagate  before_propagate
+(在新命名空间中运行)$ ls bind2
+# nothing
+```
+**a.** bind2（新旧命名空间对应bind2的dentry是同一个，创建命名空间并不复制dentry或inode）对应的dentry在某一时刻同时担任三个装载实例的挂载点节点，第一个是“mount --bind bind3 bind2”生成的装载实例mnt_entry_A，第二、三个是受传播属性影响，原命名空间“mount --bind bind1 bind2”操作在新命名空间克隆得到的装载实例mnt_entry_B以及在原命名空间生成的装载实例mnt_entry_C。最终bind2对应的dentry同时担任了两个装载实例的挂载点节点，mnt_entry_A的装载点节点被替换了，mnt_entry_A和mnt_entry_B都在新命名空间，并且mnt_entry_B是mnt_entry_A的parent。这个改变是在1064f874abc0d05eeed8993815f584d847b72486引入的，为了解决原来shadow list实现在某些场景下（同一个dentry先被传播克隆的装载实例entry_X作为挂载点节点，然后又被普通装载实例entry_Y作为挂载点节点，shadow list末尾是entry_Y，在传播umount时也是找shadow list末尾，找到的是entry_Y而不是entry_X）无法将umount传播到其他命名空间下的问题。<sup>[Ref](https://patchwork.kernel.org/patch/9497717/)</sup>实现如下：  
+### Step A. do_loopback -> graft_tree -> attach_recursive_mnt -> mnt_set_mountpoint：mount --bind过程生成的装载实例对应挂载点节点的赋值（前面do_loopback曾经提到）
+```
+/* mnt_set_mountpoint(dest_mnt, dest_mp, source_mnt)
+ * dest_mnt: 新命名空间的根文件系统装载实例
+ * dest_mp: bind2对应的目录项
+ * source_mnt: mount --bind bind3 bind2在新命名空间生成的装载实例mnt_entry_A
+ */
+void mnt_set_mountpoint(struct mount *mnt, struct mountpoint *mp, struct mount *child_mnt)
+{
+	mp->m_count++;
+	mnt_add_count(mnt, 1);	/* essentially, that's mntget */
+	child_mnt->mnt_mountpoint = mp->m_dentry;                         // bind2的dentry是装载实例mnt_entry_A对应的挂载点节点
+	child_mnt->mnt_parent = mnt;
+	child_mnt->mnt_mp = mp;                                           // 挂载点节点
+	hlist_add_head(&child_mnt->mnt_mp_list, &mp->m_list);
+}
+```
+### Step B. do_loopback -> graft_tree -> attach_recursive_mnt -> propagate_mnt：旧命名空间装载操作传播到新命名空间，同一个dentry作为两个不同命名空间的装载实例对应的挂载点节点，此步骤结束有三个装载实例的装载点节点对应的dentry是同一个
+```
+/* propagate_mnt(dest_mnt, dest_mp, source_mnt, &tree_list)
+ * dest_mnt: 新命名空间的根文件系统装载实例
+ * dest_mp: bind2对应的目录项
+ * source_mnt: mount --bind bind1 bind2在旧命名空间生成的装载实例mnt_entry_C
+ * tree_list: 因为传播而clone的装载实例都放在改链表下
+ */
+int propagate_mnt(struct mount *dest_mnt, struct mountpoint *dest_mp,
+		    struct mount *source_mnt, struct hlist_head *tree_list)
+{
+	last_source = source_mnt;
+	mp = dest_mp;
+	list = tree_list;
+	/* all slave groups */
+	for (m = next_group(dest_mnt, dest_mnt); m;
+			m = next_group(m, dest_mnt)) {
+		...
+			ret = propagate_one(n);                           // 装载操作传播到新命名空间
+		...
+	}
+}
+static int propagate_one(struct mount *m)
+{
+	child = copy_tree(last_source, last_source->mnt.mnt_root, type); // 因为传播需要克隆装载实例
+	mnt_set_mountpoint(m, mp, child);                                // 克隆的装载实例对应的挂载点节点和
+	hlist_add_head(&child->mnt_hash, list);                          // 因传播而克隆的装载实例都放入链表
+}
+```
+### Step C. do_loopback -> graft_tree -> attach_recursive_mnt：替换mnt_entry_A的挂载点节点，并将mnt_entry_B设置为mnt_entry_A的parent。此步骤执行完之后，bind2只作为两个命名空间装载实例的挂载点节点目录项（mnt_entry_B和mnt_entry_C）。在umount mnt_entry_B时也会有对应操作将mnt_entry_A的parent和挂载点节点恢复
+```
+static int attach_recursive_mnt(struct mount *source_mnt, struct mount *dest_mnt, struct mountpoint *dest_mp, bool moving)
+{
+	smp = get_mountpoint(source_mnt->mnt.mnt_root);                  // 申请临时挂载点节点，source_mnt->mnt.mnt_root是bind1
+	// propagation
+	hlist_for_each_entry_safe(child, n, &tree_list, mnt_hash) {      // 对于所有因为传播而克隆的装载实例，这里只有mnt_entry_B
+		struct mount *q;
+		hlist_del_init(&child->mnt_hash);
+		q = __lookup_mnt(&child->mnt_parent->mnt,
+				 child->mnt_mountpoint);                 // 如果可以找到已经存在于全局哈希表、具有相同parent并且挂载点节点dentry相同的装载实例，这里会找到mnt_entry_A
+		if (q)
+			mnt_change_mountpoint(child, smp, q);            // 改变已经存在的装载实例[mnt_entry_A]的挂载点节点和parent
+		/* Notice when we are propagating across user namespaces */
+		if (child->mnt_parent->mnt_ns->user_ns != user_ns)
+			lock_mnt_tree(child);
+		child->mnt.mnt_flags &= ~MNT_LOCKED;
+		commit_tree(child);
+	}
+}
+void mnt_change_mountpoint(struct mount *parent, struct mountpoint *mp, struct mount *mnt)
+{
+	struct mountpoint *old_mp = mnt->mnt_mp;
+	struct mount *old_parent = mnt->mnt_parent;
+
+	list_del_init(&mnt->mnt_child);                                  // 装载实例mnt不再是任何人的child
+	hlist_del_init(&mnt->mnt_mp_list);                               // 从挂载点节点链表删除装载实例
+	hlist_del_init_rcu(&mnt->mnt_hash);                              // 暂时先从哈希表移除，因为改变挂载点节点会改变哈希值
+
+	attach_mnt(mnt, parent, mp);                                     // 修改mnt[mnt_entry_A]的mnt_parent为parent[mnt_entry_B]，mnt_mountpoint为mp->m_dentry，mnt_mp为mp
+
+	put_mountpoint(old_mp);                                          // 释放旧的挂载点节点
+	mnt_add_count(old_parent, -1);                                   // 原mnt的parent少了一个引用计数
+}
+```
+**b.** 即使mnt_entry_B在新命名空间下是第二次装载到bind2上的，用户态在新命名空间下对bind2的操作全部是对于bind3的操作。因为mnt_entry_A的parent被设置为mnt_entry_B，bind2对于用户态而言其顶层的装载实例是mnt_entry_A（对应设备是bind3）  
 ## PS. show_mountinfo(cat /proc/self/mountinfo)：查看当前任务所在mount namespace的装载实例
+**例如:78 19 253:0 /root/bind1 /root/bind2 rw,relatime shared:29 master:1 - ext4 /dev/root rw**  
 ```
 static int show_mountinfo(struct seq_file *m, struct vfsmount *mnt)
 {
 	struct mount *r = real_mount(mnt);
 	struct super_block *sb = mnt->mnt_sb;
 	seq_printf(m, "%i %i %u:%u ", r->mnt_id, r->mnt_parent->mnt_id,
-		   MAJOR(sb->s_dev), MINOR(sb->s_dev));                // 装载实例id，parent id，装载超级块主设备号和次设备号
+		   MAJOR(sb->s_dev), MINOR(sb->s_dev));                // 装载实例id，parent id，装载超级块主设备号和次设备号[78 19 253:0]
+	if (sb->s_op->show_path) {                                     // 设备path，如果是设备则显示为'/'，目录则会显示[/root/bind1]
+		err = sb->s_op->show_path(m, mnt->mnt_root);
+	} else {
+		seq_dentry(m, mnt->mnt_root, " \t\n\\");
+	}
 	seq_putc(m, ' ');
-	seq_puts(m, mnt->mnt_flags & MNT_READONLY ? " ro" : " rw");    // 装载选项是否有只读
+	err = seq_path_root(m, &mnt_path, &p->root, " \t\n\\");        // 挂载点节点对应dentry的名字[/root/bind2]
+	seq_puts(m, mnt->mnt_flags & MNT_READONLY ? " ro" : " rw");    // 装载选项是否有只读[rw]
+	show_mnt_opts(m, mnt);                                         // 装载选项，以逗号分隔（,realtime,nosuid,nodev）[,relatime]
 	if (IS_MNT_SHARED(r))                                          // 如果装载实例的传播属性有shared
-		seq_printf(m, " shared:%i", r->mnt_group_id);          // 装载实例的mnt_group_id
+		seq_printf(m, " shared:%i", r->mnt_group_id);          // 装载实例的mnt_group_id[shared:29]
 	if (IS_MNT_SLAVE(r)) {                                         // 如果装载实例有设置mnt_master
 		int master = r->mnt_master->mnt_group_id;              // 打印装载实例master的mnt_group_id
-		seq_printf(m, " master:%i", master);
+		seq_printf(m, " master:%i", master);                   // [master:1]
 	}
-	if (IS_MNT_UNBINDABLE(r))                                      // 如果装载实例的传播属性有unbindable
+	if (IS_MNT_UNBINDABLE(r))                                      // 如果装载实例的传播属性有unbindable[本例暂无]
 		seq_puts(m, " unbindable");
+	seq_puts(m, " - ");                                            // 之后是具体文件系统相关数据[-]
+	show_type(m, sb);                                              // 文件系统类型（ext4,tmpfs）[ext4]
+	seq_putc(m, ' ');
+	if (sb->s_op->show_devname) {                                  // 设备名字
+		err = sb->s_op->show_devname(m, mnt->mnt_root);        // [/dev/root]
+	} else {
+		mangle(m, r->mnt_devname ? r->mnt_devname : "none");
+	}
+	seq_puts(m, sb_rdonly(sb) ? " ro" : " rw");                    // 超级块是否只读[rw]
+	err = show_sb_opts(m, sb);                                     // 超级块选项（sync,dirsync）[本例暂无]
 	seq_putc(m, '\n');
 }
 ```
