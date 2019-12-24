@@ -528,7 +528,7 @@ $ unshare (--propagation private) -m bash # 有没有--propagation private都一
 ```
 $ mkdir bind(n)
 ```
-#### **Example 1. 以slave方式共享文件系统，slave先mount到目录A，然后master再mount到目录B传播到slave**  
+#### **Example 1. 以slave方式共享文件系统，slave先mount到目录A，然后master再mount到目录A传播到slave**  
 ```
 $ unshare -m --propagation slave
 (在新命名空间中运行)$ mount --bind bind3 bind2
