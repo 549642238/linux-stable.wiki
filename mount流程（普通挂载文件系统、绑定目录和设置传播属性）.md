@@ -520,7 +520,7 @@ $ unshare (--propagation private) -m bash # 有没有--propagation private都一
 &emsp;|- mnt----------- ext4文件系统（a. mount -t ext4 /dev/sda /mnt）  
 &emsp;&emsp;&emsp;|  
 &emsp;&emsp;&emsp;|- tmp------- xfs文件系统（b. mount -t xfs /dev/sdb /mnt）  
-**a.** 第一次mount装载ext4文件系统到/mnt(dentry A)下，dentry A上有一个装载实例，ext4问价系统会把/mnt(dentry A)下的内容隐藏  
+**a.** 第一次mount装载ext4文件系统到/mnt(dentry A)下，dentry A上有一个装载实例，ext4文件系统会把/mnt(dentry A)下的内容隐藏  
 **b.** 第二次mount装载xfs文件系统到/mnt下，用户态看上去以为xfs是装载在了/mnt(dentry A)下，但实际上对应的装载点是ext4文件系统的根目录/(dentry B)，所以最终用户看到/mnt下的内容是最后一次装载实例对应文件系统xfs的内容，dentry A上只有一个装载实例  
 **那么是否存在一个dentry同时被两个不同的装载实例都作为挂载点节点呢？装载后的目录内容对用户态的顶层显示是否还是最后一次装载实例对应的文件系统？**  
 ### 举例：
