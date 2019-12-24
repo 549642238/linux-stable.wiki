@@ -513,7 +513,7 @@ $ unshare (--propagation private) -m bash # 有没有--propagation private都一
 **a.** 新的命名空间和原命名空间的文件系统装载树一样，而且新命名空间所有mount实例没有任何传播标志：unshare用户态工具先调用unshare(系统调用) -> copy_mnt_ns -> copy_tree去克隆原文件系统装载树，克隆后的装载实例和old mount实例传播属性一致。然后新命名空间调用mount --make-rprivate调用change_mnt_propagation改变所有clone的装载实例传播属性，去掉shared标志、清除mnt_group_id和MNT_UNBINDABLE，所以看到新命名空间的mount实例没有显示任何传播属性  
 **b.** 在新旧命名空间装载文件系统到root/var/lib不会互相影响：新命名空间的装载实例为private，在下面mount/umount调用到attach_recursive_mnt检查其传播属性非shared，直接放弃传播；旧命名空间的传播属性为shared，但peer group下没有其他mount实例，所以在propagate_mnt中直接跳出传播循环，没有影响任何装载实例  
 
-## 5. 不合符mount常理的例外情况：一个dentry同时作为传播克隆装载实例的mount_point和手动装载生成装载实例的mount_point
+## 5. 不合符mount常理的例外情况：一个dentry同时作为不同命名空间两个装载实例的mount_point
 **对同一个目录mount多个文件系统会产生如下的结构：**  
 /---------------- 根文件系统  
 &emsp;|  
