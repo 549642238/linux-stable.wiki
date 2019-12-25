@@ -259,7 +259,7 @@ static int ubifs_link(struct dentry *old_dentry, struct inode *dir,
 	if (inode->i_nlink == 0)                                       // 如果链接的inode原来的引用计数为0，可能是一个tmpfile
 		ubifs_delete_orphan(c, inode->i_ino);                  // 将对应inode从orphan node记录中删除，防止将其记录到Flash中的orphan node，发生unclean umount时防止遍历Flash记录的orphan inode然后从TNC Tree上删除对应的inode（见步骤D）
 
-	inc_nlink(inode);                                              // 对inode的引用计数++，如果是tmpfile则引用计数为1
+	inc_nlink(inode);                                              // 对inode的硬链接计数++，如果是tmpfile则硬链接计数为1
 	...
 }
 ```
