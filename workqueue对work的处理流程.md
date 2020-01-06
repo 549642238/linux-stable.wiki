@@ -4,7 +4,7 @@
 **· workqueue：工作队列。逻辑上是work排成的队列**  
 **· worker：工人。本质上是内核线程(kthread)，负责真正执行work**  
 **· worker pool：worker的集合。负责管理worker。**  
-## work在workqueue的处理流程
+## work在workqueue的处理流程<sup>[Ref](https://www.binss.me/blog/analysis-of-linux-workqueue)</sup>
 ### Step 1. 创建并初始化workqueue
 ```
 __printf(1, 4)
