@@ -248,6 +248,7 @@ static int rescuer_thread(void *__rescuer)                                      
         while (!list_empty(&wq->maydays)) {                                     // 确认当前workqueue有需要营救的pwq
                 struct pool_workqueue *pwq = list_first_entry(&wq->maydays,
                                         struct pool_workqueue, mayday_node)     // 拿取第一个在mayday list上的pwq
+                struct worker_pool *pool = pwq->pool;                           // 找到对应pwq的worker pool
                 list_del_init(&pwq->mayday_node);                               // 将pwq从mayday list删除
                 list_for_each_entry_safe(work, n, &pool->worklist, entry) {     // 将worker pool的worklist中对应pwq的任务移到rescuer worker的任务列表
                         if (get_work_pwq(work) == pwq) {
