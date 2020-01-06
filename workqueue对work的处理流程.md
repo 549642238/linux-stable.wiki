@@ -156,6 +156,7 @@ static void insert_work(struct pool_workqueue *pwq, struct work_struct *work,
         struct worker_pool *pool = pwq->pool;
         set_work_pwq(work, pwq, extra_flags);                                   // 设置work的worker pool
         list_add_tail(&work->entry, head);                                      // 将work放入worker pool的worklist
+        get_pwq(pwq);                                                           // 对应pwq的引用计数因为有任务加入而+1
 }
 ```
 ### Step 3. worker pool的manager worker创建worker去执行任务
@@ -239,6 +240,16 @@ __acquires(&pool->lock)
         worker->current_func = NULL;                                             
         worker->current_pwq = NULL;                                              
         pwq_dec_nr_in_flight(pwq, work_color);                                  // 处理完后的pwq计数释放操作
+}
+static void pwq_dec_nr_in_flight(struct pool_workqueue *pwq, int color)         // 处理完work的释放操作
+{
+        pwq->nr_active--;                                                       // 已经处理完一个任务，可以将nr_active - 1
+        if (!list_empty(&pwq->delayed_works)) {                                 // 如果delay list中存在任务
+                /* one down, submit a delayed one */
+                if (pwq->nr_active < pwq->max_active)
+                        pwq_activate_first_delayed(pwq);                        // 将第一个delayed work从worker pool的delay list移入worklist
+        }
+        put_pwq(pwq);                                                           // 每处理完任务，pwq的引用计数-1
 }
 ```
 #### Step 3-2. 执行线程rescuer thread去完成任务
