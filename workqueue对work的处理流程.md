@@ -1,5 +1,5 @@
 **workqueue用于异步执行任务，分离了任务(work)的发布者和执行者。当需要执行任务的时候，构造一个work，塞进相应的workqueue，由workqueue所绑定的worker(thread)去执行。如果任务不重要，我们可以让多种任务共享一个worker，而无需每种任务都开一个thread去处理(n -> 1)；相反如果任务很多很重要，那么我们可以开多个worker加速处理(1 -> n)，类似于生产者消费者模型。**  
-**相比传统实现，CMWQ做了一个很重要的改进就是workqueue和worker进行解耦，提出了worker pool的概念。worker的创建不再与workqueue相关，而是由worker pool统一管理。不同workqueue共享全局的worker pool，但workqueue可以根据需要(flags)选择使用特定的worker pool。于是有以下概念：**  
+**相比传统实现，CMWQ<sup>[Ref](https://www.kernel.org/doc/html/v4.10/core-api/workqueue.html)</sup>做了一个很重要的改进就是workqueue和worker进行解耦，提出了worker pool的概念。worker的创建不再与workqueue相关，而是由worker pool统一管理。不同workqueue共享全局的worker pool，但workqueue可以根据需要(flags)选择使用特定的worker pool。于是有以下概念：**  
 **· work：任务。被加到workqueue中**  
 **· workqueue：工作队列。逻辑上是work排成的队列**  
 **· worker：工人。本质上是内核线程(kthread)，负责真正执行work**  
