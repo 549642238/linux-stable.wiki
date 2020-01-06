@@ -104,6 +104,11 @@ static void apply_wqattrs_commit(struct apply_wqattrs_ctx *ctx)
                                                           ctx->pwq_tbl[node]);  // 将每个numa上的pwq安装到wq->numa_pwq_tbl
         swap(ctx->wq->dfl_pwq, ctx->dfl_pwq);                                   // 为workqueue的默认pwq赋值
 }
+static struct pool_workqueue *numa_pwq_tbl_install(struct workqueue_struct *wq, int node,                     
+                                                   struct pool_workqueue *pwq)
+{
+        rcu_assign_pointer(wq->numa_pwq_tbl[node], pwq);                        // wq->numa_pwq_tbl初始化
+}
 ```
 #### Step 1-2. init_rescuer：生成rescuer worker，启动rescuer thread
 ```
