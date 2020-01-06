@@ -72,6 +72,15 @@ apply_wqattrs_prepare(struct workqueue_struct *wq, const struct workqueue_attrs 
                 }                                                                
         }
 }
+static struct pool_workqueue *alloc_unbound_pwq(struct workqueue_struct *wq,
+                                        const struct workqueue_attrs *attrs)    // 申请并初始化pwq
+{
+        struct worker_pool *pool;
+        struct pool_workqueue *pwq;
+        pool = get_unbound_pool(attrs);                                         // 申请worker pool
+        pwq = kmem_cache_alloc_node(pwq_cache, GFP_KERNEL, pool->node);         // 申请pwq
+        init_pwq(pwq, wq, pool);                                                // 绑定workqueue和worker pool到pwq
+}
 static struct worker_pool *get_unbound_pool(const struct workqueue_attrs *attrs)// 申请一个worker pool
 {
         struct worker_pool *pool;
